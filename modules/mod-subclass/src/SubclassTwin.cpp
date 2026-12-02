@@ -981,7 +981,7 @@ void WearKulTiranLook(Look& look)
     look.DisplayId = KulTiranMaleDisplay;
     look.Race = KulTiranRace;
     look.Gender = GENDER_MALE;
-    look.Features = {};
+    look.Features = Subclass::KulTiranFeatures(look.Features);
 }
 
 uint32 BrotherNativeDisplay(Player const* player)
@@ -2485,6 +2485,9 @@ void KeepOwnKulTiranLook(Player* player)
     }
     Look look;
     look.Class = player->getClass();
+    look.Features = { player->GetByteValue(PLAYER_BYTES, 0), player->GetByteValue(PLAYER_BYTES, 1),
+        player->GetByteValue(PLAYER_BYTES, 2), player->GetByteValue(PLAYER_BYTES, 3),
+        player->GetByteValue(PLAYER_BYTES_2, 0) };
     Wardrobe const worn = Worn(player);
     for (std::size_t slot = 0; slot < LookSlots; ++slot)
         look.Displays[slot] = DisplayOfItem(worn.Items[slot]);
