@@ -41,7 +41,7 @@ SECTION_TEXTURES, SECTION_VARIATION, SECTION_COLOR = (4, 5, 6), 8, 9
 VERTEX_SIZE, BONE_SIZE, SUBMESH_SIZE, UNIT_SIZE = 48, 88, 48, 24
 VERTICES, BONES, KEY_BONES, BONE_COMBOS = 60, 44, 52, 120
 SKIN_VERTICES, SKIN_INDICES, SKIN_PROPERTIES, SKIN_SUBMESHES, SKIN_UNITS = 4, 12, 20, 28, 36
-REACH, GAP = 0.07, 0.004
+REACH, GAP, OUTSIDE_PASSES = 0.07, 0.004, 2
 RATIO_LIMITS = (1.2, 2.2)
 
 CHR_RACES = "DBFilesClient\\ChrRaces.dbc"
@@ -207,21 +207,30 @@ def turned(vectors, source, target):
             axis * np.einsum("ij,ij->i", axis, vectors)[:, None] * (1 - cosine))
 
 
+def kept_outside(placed, kt_skin, kt_normals):
+    _, below = nearest(placed, kt_skin)
+    depth = np.einsum("ij,ij->i", placed - kt_skin[below], kt_normals[below])
+    sunk = depth < GAP
+    placed[sunk] += kt_normals[below[sunk]] * (GAP - depth[sunk])[:, None]
+    return placed
+
+
 def carried(points, normals, kul_tiran, twin):
     scale = float(np.mean((kul_tiran.high - kul_tiran.low) / (twin.high - twin.low)))
     twin_skin, twin_normals = twin.surface()
     kt_skin, kt_normals = kul_tiran.surface()
     distance, closest = nearest(points, twin_skin)
     anchor = twin_skin[closest]
-    _, landed = nearest(warp(anchor, kul_tiran, twin), kt_skin)
+    moved = warp(anchor, kul_tiran, twin)
+    _, landed = nearest(moved, kt_skin)
     source, target = twin_normals[closest], kt_normals[landed]
-    hung = kt_skin[landed] + turned(points - anchor, source, target) * scale + target * GAP
+    on_skin = moved - target * np.einsum("ij,ij->i", moved - kt_skin[landed], target)[:, None]
+    hung = on_skin + turned(points - anchor, source, target) * scale + target * GAP
     share = np.clip(1 - distance / REACH, 0, 1)[:, None]
-    placed = hung * share + warp(points, kul_tiran, twin) * (1 - share)
-    _, below = nearest(placed, kt_skin)
-    depth = np.einsum("ij,ij->i", placed - kt_skin[below], kt_normals[below])
-    sunk = depth < GAP
-    placed[sunk] += kt_normals[below[sunk]] * (GAP - depth[sunk])[:, None]
+    base = warp(points, kul_tiran, twin)
+    placed = hung * share + base * (1 - share)
+    for _ in range(OUTSIDE_PASSES):
+        placed = kept_outside(placed, kt_skin, kt_normals)
     facing = turned(normals, source, target) * share + normals * (1 - share)
     return placed, facing / np.maximum(np.linalg.norm(facing, axis=1, keepdims=True), 1e-9)
 
