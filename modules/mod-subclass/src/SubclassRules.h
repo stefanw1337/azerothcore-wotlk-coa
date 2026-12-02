@@ -155,20 +155,6 @@ inline std::uint8_t FacialUnderHat(std::uint8_t facial, std::uint8_t hairStyle, 
     return beard + ThinTwinsBeards * cut;
 }
 
-constexpr std::uint8_t KulTiranMaleSkins = 6;
-constexpr std::uint8_t KulTiranMaleHairStyles = 6;
-constexpr std::uint8_t KulTiranMaleHairColors = 13;
-constexpr std::uint8_t KulTiranMaleBeards = 6;
-constexpr std::uint8_t KulTiranMaleBeardExtras = 4;
-
-inline std::array<std::uint8_t, 5> KulTiranFeatures(std::array<std::uint8_t, 5> const& twin)
-{
-    auto const capped = [](unsigned value, unsigned count) { return std::uint8_t(std::min(value, count - 1u)); };
-    std::uint8_t const beard = capped(twin[4] % ThinTwinsBeards + 1u, KulTiranMaleBeards);
-    return { capped(twin[0], KulTiranMaleSkins), 0, capped(twin[2] + 1u, KulTiranMaleHairStyles),
-        capped(twin[3], KulTiranMaleHairColors), std::uint8_t(beard * KulTiranMaleBeardExtras) };
-}
-
 constexpr std::uint8_t ThinHumanRace = 96;
 constexpr std::uint8_t TwoHeadedOgreRace = 85;
 

@@ -166,8 +166,8 @@ constexpr char const* EchoRefusal = "Your brother still wears whatever you wear.
 constexpr float TwinDistance = 0.35f;
 constexpr float KulTiranRoom = 0.6f;
 constexpr uint32 LazyThinSpell = 9530135;
-constexpr uint8 KulTiranRace = 16;
-constexpr uint32 KulTiranMaleDisplay = 141685;
+constexpr uint8 KulTiranTwinRace = 124;
+constexpr uint32 KulTiranTwinDisplay = 977603;
 constexpr uint32 KulTiranOnThinBack = 9720;
 constexpr uint32 ThinOnKulTiranBack = 9721;
 constexpr uint32 KulTiranBrotherSaddles = 9750;
@@ -978,16 +978,15 @@ float SideDistance(Player const* player)
 
 void WearKulTiranLook(Look& look)
 {
-    look.DisplayId = KulTiranMaleDisplay;
-    look.Race = KulTiranRace;
+    look.DisplayId = KulTiranTwinDisplay;
+    look.Race = KulTiranTwinRace;
     look.Gender = GENDER_MALE;
-    look.Features = Subclass::KulTiranFeatures(look.Features);
 }
 
 uint32 BrotherNativeDisplay(Player const* player)
 {
     if (player->getRace(true) == TwinRace && LazyThinOf(player) == LazyThin::BrotherKulTiran)
-        return KulTiranMaleDisplay;
+        return KulTiranTwinDisplay;
     return Subclass::BrotherDisplay(player->GetNativeDisplayId(), BrotherMirrorDisplay());
 }
 
@@ -1009,7 +1008,7 @@ Look LookOf(Player const* player, Wardrobe const& wardrobe)
             features[index]);
     if (look.Race == Subclass::ThinHumanRace)
         look.Features[4] = Subclass::FacialUnderHat(look.Features[4], look.Features[2], look.Displays[0] != 0);
-    if (look.DisplayId == KulTiranMaleDisplay)
+    if (look.DisplayId == KulTiranTwinDisplay)
         WearKulTiranLook(look);
     return look;
 }
@@ -1028,7 +1027,7 @@ Look RiderLook(Player const* rider, Wardrobe const& worn)
         look.Displays[slot] = DisplayOfItem(worn.Items[slot]);
     if (look.Race == Subclass::ThinHumanRace)
         look.Features[4] = Subclass::FacialUnderHat(look.Features[4], look.Features[2], look.Displays[0] != 0);
-    if (look.DisplayId == KulTiranMaleDisplay)
+    if (look.DisplayId == KulTiranTwinDisplay)
         WearKulTiranLook(look);
     return look;
 }
@@ -1497,7 +1496,7 @@ bool TransformedPastTheForm(Player const* player)
 
 bool WearsOwnKulTiranLook(Player const* player)
 {
-    return player->GetDisplayId() == KulTiranMaleDisplay && player->getRace(true) == TwinRace &&
+    return player->GetDisplayId() == KulTiranTwinDisplay && player->getRace(true) == TwinRace &&
         LazyThinOf(player) == LazyThin::OwnKulTiran;
 }
 
@@ -2469,7 +2468,7 @@ void KeepOwnKulTiranLook(Player* player)
     }
     if (!known && (!wanted || display != player->GetNativeDisplayId()))
         return;
-    if (!wanted || (display != KulTiranMaleDisplay && display != player->GetNativeDisplayId()))
+    if (!wanted || (display != KulTiranTwinDisplay && display != player->GetNativeDisplayId()))
     {
         if (player->HasUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE))
             player->RemoveUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE);
@@ -2479,7 +2478,7 @@ void KeepOwnKulTiranLook(Player* player)
             std::lock_guard<std::mutex> lock(twinMutex);
             looks.erase(player->GetGUID());
         }
-        if (display == KulTiranMaleDisplay)
+        if (display == KulTiranTwinDisplay)
             player->SetDisplayId(player->GetNativeDisplayId());
         return;
     }
@@ -2491,6 +2490,7 @@ void KeepOwnKulTiranLook(Player* player)
     Wardrobe const worn = Worn(player);
     for (std::size_t slot = 0; slot < LookSlots; ++slot)
         look.Displays[slot] = DisplayOfItem(worn.Items[slot]);
+    look.Features[4] = Subclass::FacialUnderHat(look.Features[4], look.Features[2], look.Displays[0] != 0);
     WearKulTiranLook(look);
     bool changed = false;
     {
@@ -2499,8 +2499,8 @@ void KeepOwnKulTiranLook(Player* player)
         changed = shown == looks.end() || !(shown->second == look);
         looks[player->GetGUID()] = look;
     }
-    if (display != KulTiranMaleDisplay)
-        player->SetDisplayId(KulTiranMaleDisplay);
+    if (display != KulTiranTwinDisplay)
+        player->SetDisplayId(KulTiranTwinDisplay);
     if (!player->HasUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE))
         player->SetUnitFlag2(UNIT_FLAG2_MIRROR_IMAGE);
     if (changed)

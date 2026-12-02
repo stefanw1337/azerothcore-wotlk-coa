@@ -428,15 +428,6 @@ TEST(Subclass, UnderAHatTheTwinsWearACutOfTheirOwnHairstyleWithTheirBeard)
     EXPECT_EQ(FacialUnderHat(6 + ThinTwinsBeards, 2, true), 6 + 3 * ThinTwinsBeards);
 }
 
-TEST(Subclass, AKulTiranTwinKeepsTheTwinsSkinHairAndBeardGeosets)
-{
-    using Features = std::array<std::uint8_t, 5>;
-    EXPECT_EQ(KulTiranFeatures(Features{ 2, 0, 0, 3, 0 }), (Features{ 2, 0, 1, 3, 4 }));
-    EXPECT_EQ(KulTiranFeatures(Features{ 3, 0, 3, 1, 4 }), (Features{ 3, 0, 4, 1, 20 }));
-    EXPECT_EQ(KulTiranFeatures(Features{ 1, 0, 2, 0, 6 + 2 * ThinTwinsBeards }), (Features{ 1, 0, 3, 0, 20 }));
-    EXPECT_EQ(KulTiranFeatures(Features{ 9, 4, 9, 20, 3 }), (Features{ 5, 0, 5, 12, 16 }));
-}
-
 TEST(Subclass, TheThinTwinsBrotherWearsTheMirroredModelWhenOneIsSet)
 {
     EXPECT_EQ(BrotherDisplay(ThinTwinsDisplay, 977602), 977602u);
