@@ -42,6 +42,7 @@ VERTEX_SIZE, BONE_SIZE, SUBMESH_SIZE, UNIT_SIZE = 48, 88, 48, 24
 VERTICES, BONES, KEY_BONES, BONE_COMBOS = 60, 44, 52, 120
 SKIN_VERTICES, SKIN_INDICES, SKIN_PROPERTIES, SKIN_SUBMESHES, SKIN_UNITS = 4, 12, 20, 28, 36
 REACH, GAP, OUTSIDE_PASSES = 0.07, 0.004, 2
+MOST_FLARE, CLEAR_SHARE, CLEARANCE, HANGING = 24, 0.03, 0.012, 0.02
 RATIO_LIMITS = (1.2, 2.2)
 
 CHR_RACES = "DBFilesClient\\ChrRaces.dbc"
@@ -218,11 +219,32 @@ def kept_outside(placed, kt_skin, kt_normals):
     return placed
 
 
+def touching_share(points, kt_skin, kt_normals):
+    if not len(points):
+        return 0.0
+    _, below = nearest(points, kt_skin)
+    return float(np.mean(np.einsum("ij,ij->i", points - kt_skin[below], kt_normals[below]) < CLEARANCE))
+
+
+def flared(points, kul_tiran, kt_skin, kt_normals):
+    top = kul_tiran.marks[1]
+    middle = (kul_tiran.high[0] + kul_tiran.low[0]) / 2
+    behind = np.clip((middle - points[:, 0]) / (middle - kul_tiran.low[0]), 0, 1)
+    drop = np.clip(top - points[:, 2], 0, None)
+    best = points
+    for degrees in range(0, MOST_FLARE + 1, 2):
+        tipped = points.copy()
+        tipped[:, 0] -= behind * drop * np.tan(np.radians(degrees))
+        best = tipped
+        if touching_share(tipped[(drop > HANGING) & (behind > 0)], kt_skin, kt_normals) <= CLEAR_SHARE:
+            break
+    return best
+
+
 def carried(points, normals, kul_tiran, twin):
     scale = float(np.mean((kul_tiran.high - kul_tiran.low) / (twin.high - twin.low)))
     twin_head, twin_normals = twin.surface(head_only=True)
     kt_head, kt_head_normals = kul_tiran.surface(head_only=True)
-    kt_skin, kt_normals = kul_tiran.surface()
     distance, closest = nearest(points, twin_head)
     anchor = twin_head[closest]
     moved = warp(anchor, kul_tiran, twin)
@@ -233,8 +255,6 @@ def carried(points, normals, kul_tiran, twin):
     share = np.clip(1 - distance / REACH, 0, 1)[:, None]
     base = warp(points, kul_tiran, twin)
     placed = hung * share + base * (1 - share)
-    for _ in range(OUTSIDE_PASSES):
-        placed = kept_outside(placed, kt_skin, kt_normals)
     facing = turned(normals, source, target) * share + normals * (1 - share)
     return placed, facing / np.maximum(np.linalg.norm(facing, axis=1, keepdims=True), 1e-9)
 
@@ -317,6 +337,13 @@ def carried_model(kt_m2, kt_skin, twin_m2, twin_skin):
     points = twin_raw[used, 0:12].copy().view(np.float32).reshape(-1, 3).astype(np.float64)
     normals = twin_raw[used, 20:32].copy().view(np.float32).reshape(-1, 3).astype(np.float64)
     placed, facing = carried(points, normals, kul_tiran, twin)
+    body, body_normals = kul_tiran.surface()
+    for geoset in HAIR:
+        if geoset in faces:
+            hair = np.searchsorted(used, np.unique(faces[geoset]))
+            placed[hair] = flared(placed[hair], kul_tiran, body, body_normals)
+    for _ in range(OUTSIDE_PASSES):
+        placed = kept_outside(placed, body, body_normals)
     twin_bones = {int(bone) for vertex in used for bone, weight in zip(twin_raw[vertex, 16:20], twin_raw[vertex, 12:16])
                   if weight}
     bone_of = matching_bones(kul_tiran, twin, twin_bones, kul_tiran_hair_bones(kul_tiran))
