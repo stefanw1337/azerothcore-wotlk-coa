@@ -153,8 +153,11 @@ class Head:
             depth.append(np.ptp(mid[:, 0]) if len(mid) else np.ptp(near[:, 0]))
         return np.array(width), np.array(front), np.array(depth)
 
-    def surface(self):
-        corners = self.body.positions[self.body.triangles]
+    def surface(self, head_only=False):
+        triangles = self.body.triangles
+        if head_only:
+            triangles = triangles[np.isin(self.body.bones[triangles], list(self.head_bones)).all(axis=1)]
+        corners = self.body.positions[triangles]
         normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         normals /= np.linalg.norm(normals, axis=1, keepdims=True) + 1e-12
         blends = ((1 / 3, 1 / 3, 1 / 3), (0.6, 0.2, 0.2), (0.2, 0.6, 0.2), (0.2, 0.2, 0.6), (1, 0, 0))
@@ -217,14 +220,15 @@ def kept_outside(placed, kt_skin, kt_normals):
 
 def carried(points, normals, kul_tiran, twin):
     scale = float(np.mean((kul_tiran.high - kul_tiran.low) / (twin.high - twin.low)))
-    twin_skin, twin_normals = twin.surface()
+    twin_head, twin_normals = twin.surface(head_only=True)
+    kt_head, kt_head_normals = kul_tiran.surface(head_only=True)
     kt_skin, kt_normals = kul_tiran.surface()
-    distance, closest = nearest(points, twin_skin)
-    anchor = twin_skin[closest]
+    distance, closest = nearest(points, twin_head)
+    anchor = twin_head[closest]
     moved = warp(anchor, kul_tiran, twin)
-    _, landed = nearest(moved, kt_skin)
-    source, target = twin_normals[closest], kt_normals[landed]
-    on_skin = moved - target * np.einsum("ij,ij->i", moved - kt_skin[landed], target)[:, None]
+    _, landed = nearest(moved, kt_head)
+    source, target = twin_normals[closest], kt_head_normals[landed]
+    on_skin = moved - target * np.einsum("ij,ij->i", moved - kt_head[landed], target)[:, None]
     hung = on_skin + turned(points - anchor, source, target) * scale + target * GAP
     share = np.clip(1 - distance / REACH, 0, 1)[:, None]
     base = warp(points, kul_tiran, twin)
