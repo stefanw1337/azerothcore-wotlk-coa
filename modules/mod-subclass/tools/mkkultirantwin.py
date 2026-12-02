@@ -35,7 +35,7 @@ MODEL_PATH = "custom\\thintwins\\native\\male\\kultirantwinmale.m2"
 HAIR, BEARD, CUTS = (2, 3, 4), (102, 103, 104, 105, 106, 107), (302, 303, 304)
 HIDDEN_FROM = {range(1, 100): 90, range(101, 200): 190, range(301, 400): 390}
 BODY_GEOSETS = (0, 10000)
-KEY_HEAD, KEY_JAW = 6, 7
+KEY_HEAD, KEY_JAW, KEY_SHOULDER = 6, 7, 2
 FACIAL_SECTION, HAIR_SECTION = 2, 3
 SECTION_TEXTURES, SECTION_VARIATION, SECTION_COLOR = (4, 5, 6), 8, 9
 VERTEX_SIZE, BONE_SIZE, SUBMESH_SIZE, UNIT_SIZE = 48, 88, 48, 24
@@ -43,6 +43,8 @@ VERTICES, BONES, KEY_BONES, BONE_COMBOS = 60, 44, 52, 120
 SKIN_VERTICES, SKIN_INDICES, SKIN_PROPERTIES, SKIN_SUBMESHES, SKIN_UNITS = 4, 12, 20, 28, 36
 REACH, GAP, OUTSIDE_PASSES = 0.07, 0.004, 2
 MOST_FLARE, CLEAR_SHARE, CLEARANCE, HANGING = 24, 0.03, 0.012, 0.02
+SHELL_AROUND, SHELL_DOWN, SHELL_BLUR = 48, 24, 6
+TRIM_STEP, TRIM_STEPS, TRIM_DEPTH, TRIM_SPREAD, TRIM_SLACK = 0.97, 30, 0.008, 4, 0.03
 RATIO_LIMITS = (1.2, 2.2)
 
 CHR_RACES = "DBFilesClient\\ChrRaces.dbc"
@@ -131,6 +133,8 @@ class Head:
         self.head_points, self.head_point_bones = self.body.positions[on_head], self.body.bones[on_head]
         self.low, self.high = self.head_points.min(0), self.head_points.max(0)
         self.marks = self.landmarks()
+        keyed = {key: bone for bone, key in enumerate(self.keys) if key >= 0}
+        self.shoulder_height = self.pivots[keyed[KEY_SHOULDER]][2]
 
     def landmarks(self):
         p, size = self.head_points, (self.high - self.low)[2]
@@ -241,6 +245,93 @@ def flared(points, kul_tiran, kt_skin, kt_normals):
     return best
 
 
+def head_shell(head):
+    centre = (head.high + head.low) / 2
+    skin, _ = head.surface(head_only=True)
+    offset = skin - centre
+    reach = np.linalg.norm(offset, axis=1)
+    around = ((np.arctan2(offset[:, 1], offset[:, 0]) + np.pi) / (2 * np.pi) * SHELL_AROUND).astype(int) % SHELL_AROUND
+    down = np.clip((np.arccos(np.clip(offset[:, 2] / reach, -1, 1)) / np.pi * SHELL_DOWN).astype(int), 0,
+                   SHELL_DOWN - 1)
+    shell = np.full((SHELL_AROUND, SHELL_DOWN), -np.inf)
+    np.maximum.at(shell, (around, down), reach)
+    shell[np.isinf(shell)] = np.nan
+    while np.isnan(shell).any():
+        padded = np.pad(np.pad(shell, ((1, 1), (0, 0)), mode="wrap"), ((0, 0), (1, 1)), mode="edge")
+        sides = np.stack([padded[:-2, 1:-1], padded[2:, 1:-1], padded[1:-1, :-2], padded[1:-1, 2:]])
+        counted = (~np.isnan(sides)).sum(axis=0)
+        filled = np.where(counted > 0, np.nansum(sides, axis=0) / np.maximum(counted, 1), np.nan)
+        shell = np.where(np.isnan(shell), filled, shell)
+    for _ in range(SHELL_BLUR):
+        padded = np.pad(np.pad(shell, ((1, 1), (0, 0)), mode="wrap"), ((0, 0), (1, 1)), mode="edge")
+        shell = (shell * 2 + padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 6
+    return centre, shell
+
+
+def shell_reach(shell, directions):
+    around = (np.arctan2(directions[:, 1], directions[:, 0]) + np.pi) / (2 * np.pi) * SHELL_AROUND - 0.5
+    down = np.clip(np.arccos(np.clip(directions[:, 2], -1, 1)) / np.pi * SHELL_DOWN - 0.5, 0, SHELL_DOWN - 1)
+    a, d = np.floor(around).astype(int), np.floor(down).astype(int)
+    fa, fd = around - a, down - d
+    d1 = np.clip(d + 1, 0, SHELL_DOWN - 1)
+    at = lambda i, j: shell[i % SHELL_AROUND, j]
+    return (at(a, d) * (1 - fa) * (1 - fd) + at(a + 1, d) * fa * (1 - fd) + at(a, d1) * (1 - fa) * fd +
+            at(a + 1, d1) * fa * fd)
+
+
+def shaped(points, kul_tiran, twin):
+    twin_centre, twin_shell = head_shell(twin)
+    kt_centre, kt_shell = head_shell(kul_tiran)
+    offset = points - twin_centre
+    reach = np.linalg.norm(offset, axis=1)
+    above = reach - shell_reach(twin_shell, offset / reach[:, None])
+    toward = warp(points, kul_tiran, twin) - kt_centre
+    toward /= np.linalg.norm(toward, axis=1, keepdims=True)
+    scale = float(np.mean((kul_tiran.high - kul_tiran.low) / (twin.high - twin.low)))
+    return kt_centre + toward * (shell_reach(kt_shell, toward) + above * scale)[:, None]
+
+
+def behind_share(points, twin):
+    middle, depth = (twin.high[0] + twin.low[0]) / 2, twin.high[0] - twin.low[0]
+    share = np.clip((middle - 0.05 * depth - points[:, 0]) / (0.25 * depth), 0, 1)
+    return share * share * (3 - 2 * share)
+
+
+def welded_pairs(points, triangles):
+    pairs = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+    _, same = np.unique(np.round(points, 4), axis=0, return_inverse=True)
+    same = same.ravel()
+    order = np.argsort(same, kind="stable")
+    runs = np.split(order, np.flatnonzero(np.diff(same[order])) + 1)
+    welds = [np.c_[run[:-1], run[1:]] for run in runs if len(run) > 1]
+    pairs = np.concatenate([pairs] + welds) if welds else pairs
+    return np.concatenate([pairs, pairs[:, ::-1]])
+
+
+def trimmed(placed, pairs, behind, spread, kul_tiran, kt_skin, kt_normals):
+    centre = (kul_tiran.high + kul_tiran.low) / 2
+    hanging = (placed[:, 2] < kul_tiran.marks[1]) & (behind > 0.5)
+    length = np.ones(len(placed))
+
+    def shortened():
+        for _ in range(TRIM_STEPS):
+            moved = centre + (placed - centre) * length[:, None]
+            _, below = nearest(moved, kt_skin)
+            depth = np.einsum("ij,ij->i", moved - kt_skin[below], kt_normals[below])
+            inside = (depth < TRIM_DEPTH) & hanging
+            if not inside.any():
+                return
+            length[inside] *= TRIM_STEP
+
+    shortened()
+    if spread:
+        for _ in range(TRIM_SPREAD):
+            shortest = length.copy()
+            np.minimum.at(shortest, pairs[:, 0], length[pairs[:, 1]] + TRIM_SLACK)
+            length[:] = np.where(hanging, np.minimum(length, shortest), length)
+    return centre + (placed - centre) * length[:, None]
+
+
 def carried(points, normals, kul_tiran, twin):
     scale = float(np.mean((kul_tiran.high - kul_tiran.low) / (twin.high - twin.low)))
     twin_head, twin_normals = twin.surface(head_only=True)
@@ -340,8 +431,14 @@ def carried_model(kt_m2, kt_skin, twin_m2, twin_skin):
     body, body_normals = kul_tiran.surface()
     for geoset in HAIR:
         if geoset in faces:
-            hair = np.searchsorted(used, np.unique(faces[geoset]))
-            placed[hair] = flared(placed[hair], kul_tiran, body, body_normals)
+            corners = np.unique(faces[geoset])
+            hair = np.searchsorted(used, corners)
+            behind = behind_share(points[hair], twin)
+            mixed = placed[hair] * (1 - behind[:, None]) + shaped(points[hair], kul_tiran, twin) * behind[:, None]
+            mixed = flared(mixed, kul_tiran, body, body_normals)
+            long_hair = points[hair][:, 2].min() < twin.shoulder_height
+            pairs = welded_pairs(points[hair], np.searchsorted(corners, faces[geoset]))
+            placed[hair] = trimmed(mixed, pairs, behind, not long_hair, kul_tiran, body, body_normals)
     for _ in range(OUTSIDE_PASSES):
         placed = kept_outside(placed, body, body_normals)
     twin_bones = {int(bone) for vertex in used for bone, weight in zip(twin_raw[vertex, 16:20], twin_raw[vertex, 12:16])
