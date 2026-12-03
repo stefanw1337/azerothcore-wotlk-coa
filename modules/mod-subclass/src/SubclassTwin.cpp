@@ -990,6 +990,19 @@ uint32 BrotherNativeDisplay(Player const* player)
     return Subclass::BrotherDisplay(player->GetNativeDisplayId(), BrotherMirrorDisplay());
 }
 
+std::array<uint8, 5> BrotherFeaturesOf(Player const* player, bool helmet)
+{
+    std::array<uint8, 5> worn = { player->GetByteValue(PLAYER_BYTES, 0), player->GetByteValue(PLAYER_BYTES, 1),
+        player->GetByteValue(PLAYER_BYTES, 2), player->GetByteValue(PLAYER_BYTES, 3),
+        player->GetByteValue(PLAYER_BYTES_2, 0) };
+    OwnFeatures const features = FeaturesOf(player);
+    for (std::size_t index = 0; index < features.size(); ++index)
+        worn[FeatureBytes[index]] = Subclass::BrotherFeature(worn[FeatureBytes[index]], features[index]);
+    if (player->getRace() == Subclass::ThinHumanRace)
+        worn[4] = Subclass::FacialUnderHat(worn[4], worn[2], helmet);
+    return worn;
+}
+
 Look LookOf(Player const* player, Wardrobe const& wardrobe)
 {
     Look look;
@@ -997,17 +1010,9 @@ Look LookOf(Player const* player, Wardrobe const& wardrobe)
     look.Race = player->getRace();
     look.Gender = StoryGenderOf(player);
     look.Class = player->getClass();
-    look.Features = { player->GetByteValue(PLAYER_BYTES, 0), player->GetByteValue(PLAYER_BYTES, 1),
-        player->GetByteValue(PLAYER_BYTES, 2), player->GetByteValue(PLAYER_BYTES, 3),
-        player->GetByteValue(PLAYER_BYTES_2, 0) };
     for (std::size_t slot = 0; slot < LookSlots; ++slot)
         look.Displays[slot] = DisplayOfItem(wardrobe.Items[slot]);
-    OwnFeatures const features = FeaturesOf(player);
-    for (std::size_t index = 0; index < features.size(); ++index)
-        look.Features[FeatureBytes[index]] = Subclass::BrotherFeature(look.Features[FeatureBytes[index]],
-            features[index]);
-    if (look.Race == Subclass::ThinHumanRace)
-        look.Features[4] = Subclass::FacialUnderHat(look.Features[4], look.Features[2], look.Displays[0] != 0);
+    look.Features = BrotherFeaturesOf(player, look.Displays[0] != 0);
     if (look.DisplayId == KulTiranTwinDisplay)
         WearKulTiranLook(look);
     return look;
@@ -2453,6 +2458,32 @@ void RefreshTwin(Player* player)
         SummonTwin(player);
     else
         DismissTwin(player);
+}
+
+void KeepBrotherFeatures(Player* player)
+{
+    if (player->getRace(true) != TwinRace || SeatedTwinsRider(player))
+        return;
+    Creature* twin = TwinOf(player);
+    if (!twin)
+        return;
+    bool helmet = false;
+    {
+        std::lock_guard<std::mutex> lock(twinMutex);
+        auto const shown = looks.find(twin->GetGUID());
+        if (shown == looks.end())
+            return;
+        helmet = shown->second.Displays[0] != 0;
+    }
+    std::array<uint8, 5> const features = BrotherFeaturesOf(player, helmet);
+    {
+        std::lock_guard<std::mutex> lock(twinMutex);
+        auto const shown = looks.find(twin->GetGUID());
+        if (shown == looks.end() || shown->second.Features == features)
+            return;
+        shown->second.Features = features;
+    }
+    ResendMirrorImageLater(twin);
 }
 
 void KeepOwnKulTiranLook(Player* player)
@@ -5061,6 +5092,7 @@ public:
         if (Arrives(player, diff))
             RefreshTwin(player);
         UpdateCarry(player, diff);
+        KeepBrotherFeatures(player);
         KeepOwnKulTiranLook(player);
         TickSelfAura(player, diff);
         PlayEasy(player, diff);
