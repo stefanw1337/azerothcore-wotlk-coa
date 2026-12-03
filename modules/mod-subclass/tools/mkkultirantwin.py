@@ -53,6 +53,10 @@ MODEL_DATA, DISPLAY_INFO = "DBFilesClient\\CreatureModelData.dbc", "DBFilesClien
 SECTION_TABLES = ("DBFilesClient\\CharSections.dbc", "DBFilesClient\\HDCharSections.dbc")
 HAIR_TABLES = ("DBFilesClient\\CharHairGeosets.dbc", "DBFilesClient\\HDCharHairGeosets.dbc")
 FACIAL_TABLES = ("DBFilesClient\\CharacterFacialHairStyles.dbc", "DBFilesClient\\HDCharacterFacialHairStyles.dbc")
+BARBER = "DBFilesClient\\BarberShopStyle.dbc"
+BARBER_FIELDS, BARBER_FIRST_ID, BARBER_PER_SEX, BARBER_FACIAL_FROM = 40, 9600, 50, 10
+BARBER_HAIR, BARBER_FACIAL = 0, 2
+BARBER_COSTS = {BARBER_HAIR: 1.0, BARBER_FACIAL: 0.75}
 CHR_DISPLAYS, CHR_NAMES = (4, 5), (14, 31, 48)
 MODEL_NAME_FIELD, DISPLAY_MODEL_FIELD = 2, 1
 
@@ -595,8 +599,46 @@ def new_display_row(row, _):
     row[DISPLAY_MODEL_FIELD] = MODEL
 
 
+def barber_id(sex, kind, variation):
+    return BARBER_FIRST_ID + sex * BARBER_PER_SEX + (BARBER_FACIAL_FROM if kind == BARBER_FACIAL else 0) + variation
+
+
+def twin_variations(loaded):
+    hair = table(loaded[HAIR_TABLES[0]])[0]
+    facial = table(loaded[FACIAL_TABLES[0]])[0]
+    return {(sex, kind): sorted({row[variation] for row in rows if row[race] == TWINS_RACE and row[sex_field] == sex})
+            for sex in (0, 1)
+            for kind, rows, race, sex_field, variation in ((BARBER_HAIR, hair, 1, 2, 3), (BARBER_FACIAL, facial, 0, 1, 2))}
+
+
+def with_twin_barber(dbc, variations):
+    rows, fields, size, texts = table(dbc)
+    if fields != BARBER_FIELDS:
+        raise SystemExit(f"{BARBER} has {fields} fields, expected {BARBER_FIELDS}")
+    ours = {barber_id(sex, kind, variation) for (sex, kind), found in variations.items() for variation in found}
+    if any(row[0] in ours and row[37] != TWINS_RACE for row in rows):
+        raise SystemExit(f"{BARBER} already uses ids {BARBER_FIRST_ID}-{BARBER_FIRST_ID + 2 * BARBER_PER_SEX - 1}")
+    rows = [row for row in rows if row[0] not in ours]
+    masks = rows[0][18], rows[0][35]
+    for (sex, kind), found in sorted(variations.items()):
+        for variation in found:
+            if variation >= (BARBER_PER_SEX - BARBER_FACIAL_FROM if kind == BARBER_FACIAL else BARBER_FACIAL_FROM):
+                raise SystemExit(f"Twins style {variation} does not fit the barber id range")
+            row = [0] * fields
+            row[0], row[1] = barber_id(sex, kind, variation), kind
+            row[2] = text(texts, f"Style {variation + 1}")
+            row[18], row[35] = masks
+            row[36] = struct.unpack("<I", struct.pack("<f", BARBER_COSTS[kind]))[0]
+            row[37], row[38], row[39] = TWINS_RACE, sex, variation
+            rows.append(row)
+    return packed(rows, fields, size, texts)
+
+
 def table_changes(loaded):
     changes = {CHR_RACES: with_race_row}
+    if loaded.get(BARBER) is not None:
+        variations = twin_variations(loaded)
+        changes[BARBER] = lambda dbc: with_twin_barber(dbc, variations)
     kt_display = display_of_race(loaded[CHR_RACES], KUL_TIRAN_RACE)
     _, kt_model = model_path_of(loaded[DISPLAY_INFO], loaded[MODEL_DATA], kt_display)
     display_row = next(row for row in table(loaded[DISPLAY_INFO])[0] if row[0] == kt_display)
@@ -653,7 +695,7 @@ def client(data, backup_folder=None):
     archives = up_to_merged(data)
     found = patches.Client(archives)
     loaded = {}
-    for name in (CHR_RACES, MODEL_DATA, DISPLAY_INFO) + SECTION_TABLES + HAIR_TABLES + FACIAL_TABLES:
+    for name in (CHR_RACES, MODEL_DATA, DISPLAY_INFO, BARBER) + SECTION_TABLES + HAIR_TABLES + FACIAL_TABLES:
         loaded[name], _ = found.newest(name, archives)
     for name in (CHR_RACES, MODEL_DATA, DISPLAY_INFO, SECTION_TABLES[0], HAIR_TABLES[0], FACIAL_TABLES[0]):
         if loaded[name] is None:
@@ -677,7 +719,8 @@ def client(data, backup_folder=None):
     additions = {MODEL_PATH: m2, patches.skin_name(MODEL_PATH): skin}
     for name, change in changes.items():
         additions[name] = change(loaded[name])
-        print(f"{name}: rows for race {RACE}, display {DISPLAY} and model {MODEL} added", flush=True)
+        print(f"{name}: rows for race {RACE}, display {DISPLAY} and model {MODEL} added"
+              if name != BARBER else f"{name}: barber styles for the Twins (race {TWINS_RACE}) added", flush=True)
     found.close()
     print(f"writing {patches.MERGED}", flush=True)
     patches.merge_into_merged(data, additions, backup_folder / (patches.MERGED + ".before-kultirantwin"))
