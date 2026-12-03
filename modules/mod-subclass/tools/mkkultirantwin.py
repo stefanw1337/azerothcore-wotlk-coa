@@ -36,6 +36,7 @@ HAIR, BEARD, CUTS = (2, 3, 4), (102, 103, 104, 105, 106, 107), (302, 303, 304)
 HIDDEN_FROM = {range(1, 100): 90, range(101, 200): 190, range(301, 400): 390}
 BODY_GEOSETS = (0, 10000)
 KEY_HEAD, KEY_JAW = 6, 7
+CAPES = 15
 FACIAL_SECTION, HAIR_SECTION = 2, 3
 SECTION_TEXTURES, SECTION_VARIATION, SECTION_COLOR = (4, 5, 6), 8, 9
 VERTEX_SIZE, BONE_SIZE, SUBMESH_SIZE, UNIT_SIZE = 48, 88, 48, 24
@@ -43,7 +44,8 @@ VERTICES, BONES, KEY_BONES, BONE_COMBOS = 60, 44, 52, 120
 SKIN_VERTICES, SKIN_INDICES, SKIN_PROPERTIES, SKIN_SUBMESHES, SKIN_UNITS = 4, 12, 20, 28, 36
 REACH, GAP, OUTSIDE_PASSES = 0.07, 0.004, 2
 SHELL_AROUND, SHELL_DOWN, SHELL_BLUR = 48, 24, 6
-DRAPE_ROUNDS, DRAPE_REACH, DRAPE_GAP = 40, 0.02, 0.006
+DRAPE_ROUNDS, DRAPE_REACH, DRAPE_GAP = 40, 0.02, 0.01
+FOLLOW_NEAR, FOLLOW_FAR, FOLLOW_REACH = 0.03, 0.1, 0.03
 RATIO_LIMITS = (1.2, 2.2)
 
 CHR_RACES = "DBFilesClient\\ChrRaces.dbc"
@@ -155,11 +157,14 @@ class Head:
             depth.append(np.ptp(mid[:, 0]) if len(mid) else np.ptp(near[:, 0]))
         return np.array(width), np.array(front), np.array(depth)
 
-    def surface(self, head_only=False):
-        triangles = self.body.triangles
+    def surface(self, head_only=False, with_capes=False):
+        triangles, positions = self.body.triangles, self.body.positions
         if head_only:
             triangles = triangles[np.isin(self.body.bones[triangles], list(self.head_bones)).all(axis=1)]
-        corners = self.body.positions[triangles]
+        if with_capes:
+            capes = load_mesh(self.m2, self.skin, {geoset for geoset in geosets(self.skin) if geoset // 100 == CAPES})
+            triangles = np.concatenate([triangles, capes.triangles])
+        corners = positions[triangles]
         normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         normals /= np.linalg.norm(normals, axis=1, keepdims=True) + 1e-12
         blends = ((1 / 3, 1 / 3, 1 / 3), (0.6, 0.2, 0.2), (0.2, 0.6, 0.2), (0.2, 0.2, 0.6), (1, 0, 0))
@@ -279,6 +284,22 @@ def draped(placed, twin_points, kt_skin, kt_normals):
     return placed + shift
 
 
+def body_follow(placed, twin_points, kul_tiran, kt_raw, is_hair):
+    skin = np.unique(kul_tiran.body.triangles)
+    distance, closest = nearest(placed, kul_tiran.body.positions[skin])
+    under = skin[closest]
+    bones, amounts = kt_raw[under, 16:20].astype(int), kt_raw[under, 12:16].astype(float)
+    on_head = (np.isin(bones, list(kul_tiran.head_bones)) * amounts).sum(axis=1) / np.maximum(amounts.sum(axis=1), 1)
+    near = np.clip((FOLLOW_FAR - distance) / (FOLLOW_FAR - FOLLOW_NEAR), 0, 1)
+    share = np.where(is_hair, (1 - on_head) * near, 0)
+    gaps = ((twin_points[:, None, :] - twin_points[None, :, :]) ** 2).sum(axis=-1)
+    blend = np.exp(-gaps / FOLLOW_REACH ** 2) * is_hair[None, :]
+    share = np.where(is_hair, blend @ share / np.maximum(blend.sum(axis=1), 1e-9), 0)
+    weights = [{int(bone): float(amount) for bone, amount in zip(bones[index], amounts[index]) if amount}
+               for index in range(len(under))]
+    return SimpleNamespace(share=share, weights=weights)
+
+
 def behind_share(points, twin):
     middle, depth = (twin.high[0] + twin.low[0]) / 2, twin.high[0] - twin.low[0]
     share = np.clip((middle - 0.05 * depth - points[:, 0]) / (0.25 * depth), 0, 1)
@@ -381,7 +402,7 @@ def carried_model(kt_m2, kt_skin, twin_m2, twin_skin):
     points = twin_raw[used, 0:12].copy().view(np.float32).reshape(-1, 3).astype(np.float64)
     normals = twin_raw[used, 20:32].copy().view(np.float32).reshape(-1, 3).astype(np.float64)
     placed, facing = carried(points, normals, kul_tiran, twin)
-    body, body_normals = kul_tiran.surface()
+    body, body_normals = kul_tiran.surface(with_capes=True)
     for geoset in HAIR:
         if geoset in faces:
             hair = np.searchsorted(used, np.unique(faces[geoset]))
@@ -390,6 +411,8 @@ def carried_model(kt_m2, kt_skin, twin_m2, twin_skin):
             placed[hair] = draped(mixed, points[hair], body, body_normals)
     for _ in range(OUTSIDE_PASSES):
         placed = kept_outside(placed, body, body_normals)
+    follow = body_follow(placed, points, kul_tiran, kt_raw,
+                         np.isin(used, np.concatenate([faces[geoset].ravel() for geoset in HAIR if geoset in faces])))
     twin_bones = {int(bone) for vertex in used for bone, weight in zip(twin_raw[vertex, 16:20], twin_raw[vertex, 12:16])
                   if weight}
     bone_of = matching_bones(kul_tiran, twin, twin_bones, kul_tiran_hair_bones(kul_tiran))
@@ -400,8 +423,10 @@ def carried_model(kt_m2, kt_skin, twin_m2, twin_skin):
         merged = {}
         for bone, weight in zip(twin_raw[vertex, 16:20], twin_raw[vertex, 12:16]):
             if weight:
-                merged[bone_of[int(bone)]] = merged.get(bone_of[int(bone)], 0) + int(weight)
-        kept = sorted(merged.items(), key=lambda item: -item[1])[:4]
+                merged[bone_of[int(bone)]] = merged.get(bone_of[int(bone)], 0) + int(weight) * (1 - follow.share[number])
+        for bone, weight in follow.weights[number].items():
+            merged[bone] = merged.get(bone, 0) + weight * follow.share[number]
+        kept = [item for item in sorted(merged.items(), key=lambda item: -item[1])[:4] if item[1] >= 3]
         total = sum(weight for _, weight in kept)
         amounts = [int(round(255 * weight / total)) for _, weight in kept]
         amounts[0] += 255 - sum(amounts)
