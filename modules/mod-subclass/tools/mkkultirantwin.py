@@ -54,9 +54,10 @@ SECTION_TABLES = ("DBFilesClient\\CharSections.dbc", "DBFilesClient\\HDCharSecti
 HAIR_TABLES = ("DBFilesClient\\CharHairGeosets.dbc", "DBFilesClient\\HDCharHairGeosets.dbc")
 FACIAL_TABLES = ("DBFilesClient\\CharacterFacialHairStyles.dbc", "DBFilesClient\\HDCharacterFacialHairStyles.dbc")
 BARBER = "DBFilesClient\\BarberShopStyle.dbc"
-BARBER_FIELDS, BARBER_FIRST_ID, BARBER_PER_SEX, BARBER_FACIAL_FROM = 40, 9600, 50, 10
-BARBER_HAIR, BARBER_FACIAL = 0, 2
-BARBER_COSTS = {BARBER_HAIR: 1.0, BARBER_FACIAL: 0.75}
+BARBER_FIELDS, BARBER_FIRST_ID, BARBER_PER_SEX = 40, 9600, 50
+BARBER_HAIR, BARBER_FACIAL, BARBER_SKIN = 0, 2, 3
+BARBER_IDS = {BARBER_HAIR: range(0, 10), BARBER_FACIAL: range(10, 40), BARBER_SKIN: range(40, 50)}
+BARBER_COSTS = {BARBER_HAIR: 1.0, BARBER_FACIAL: 0.75, BARBER_SKIN: 0.5}
 CHR_DISPLAYS, CHR_NAMES = (4, 5), (14, 31, 48)
 MODEL_NAME_FIELD, DISPLAY_MODEL_FIELD = 2, 1
 
@@ -600,15 +601,17 @@ def new_display_row(row, _):
 
 
 def barber_id(sex, kind, variation):
-    return BARBER_FIRST_ID + sex * BARBER_PER_SEX + (BARBER_FACIAL_FROM if kind == BARBER_FACIAL else 0) + variation
+    return BARBER_FIRST_ID + sex * BARBER_PER_SEX + BARBER_IDS[kind].start + variation
 
 
 def twin_variations(loaded):
     hair = table(loaded[HAIR_TABLES[0]])[0]
     facial = table(loaded[FACIAL_TABLES[0]])[0]
+    skins = [row for row in table(loaded[SECTION_TABLES[0]])[0] if row[3] == 0 and row[SECTION_VARIATION] == 0]
     return {(sex, kind): sorted({row[variation] for row in rows if row[race] == TWINS_RACE and row[sex_field] == sex})
             for sex in (0, 1)
-            for kind, rows, race, sex_field, variation in ((BARBER_HAIR, hair, 1, 2, 3), (BARBER_FACIAL, facial, 0, 1, 2))}
+            for kind, rows, race, sex_field, variation in ((BARBER_HAIR, hair, 1, 2, 3), (BARBER_FACIAL, facial, 0, 1, 2),
+                                                           (BARBER_SKIN, skins, 1, 2, SECTION_COLOR))}
 
 
 def with_twin_barber(dbc, variations):
@@ -622,7 +625,7 @@ def with_twin_barber(dbc, variations):
     masks = rows[0][18], rows[0][35]
     for (sex, kind), found in sorted(variations.items()):
         for variation in found:
-            if variation >= (BARBER_PER_SEX - BARBER_FACIAL_FROM if kind == BARBER_FACIAL else BARBER_FACIAL_FROM):
+            if variation >= len(BARBER_IDS[kind]):
                 raise SystemExit(f"Twins style {variation} does not fit the barber id range")
             row = [0] * fields
             row[0], row[1] = barber_id(sex, kind, variation), kind
