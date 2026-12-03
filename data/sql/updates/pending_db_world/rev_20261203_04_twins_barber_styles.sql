@@ -1,6 +1,6 @@
--- Barber styles for the Twins (race 96): hair 0-3, beards 0-27 and skin colours 0-3 for both sexes, ids
--- 9600 + 50 * sex + data (beards + 10, skin + 40), the same rows mkkultirantwin.py adds to the client's
--- BarberShopStyle.dbc. The CoA client opens the barber only with a current hair, beard and skin style.
+-- Barber styles for the Twins (race 96): hair 0-3 and beards 0-27 for both sexes, ids 9600 + 50 * sex + data
+-- (beards + 10), the same rows mkkultirantwin.py adds to the client's BarberShopStyle.dbc. No skin styles: a barber
+-- changes only hair, hair colour and beards.
 DELETE FROM `barbershopstyle_dbc` WHERE `ID` BETWEEN 9600 AND 9699;
 INSERT INTO `barbershopstyle_dbc` (`ID`, `Type`, `DisplayName_Lang_enUS`, `DisplayName_Lang_Mask`,
     `Description_Lang_Mask`, `Cost_Modifier`, `Race`, `Sex`, `Data`) VALUES
@@ -36,10 +36,6 @@ INSERT INTO `barbershopstyle_dbc` (`ID`, `Type`, `DisplayName_Lang_enUS`, `Displ
 (9635, 2, 'Style 26', 16712190, 16712173, 0.75, 96, 0, 25),
 (9636, 2, 'Style 27', 16712190, 16712173, 0.75, 96, 0, 26),
 (9637, 2, 'Style 28', 16712190, 16712173, 0.75, 96, 0, 27),
-(9640, 3, 'Style 1', 16712190, 16712173, 0.5, 96, 0, 0),
-(9641, 3, 'Style 2', 16712190, 16712173, 0.5, 96, 0, 1),
-(9642, 3, 'Style 3', 16712190, 16712173, 0.5, 96, 0, 2),
-(9643, 3, 'Style 4', 16712190, 16712173, 0.5, 96, 0, 3),
 (9650, 0, 'Style 1', 16712190, 16712173, 1.0, 96, 1, 0),
 (9651, 0, 'Style 2', 16712190, 16712173, 1.0, 96, 1, 1),
 (9652, 0, 'Style 3', 16712190, 16712173, 1.0, 96, 1, 2),
@@ -71,8 +67,4 @@ INSERT INTO `barbershopstyle_dbc` (`ID`, `Type`, `DisplayName_Lang_enUS`, `Displ
 (9684, 2, 'Style 25', 16712190, 16712173, 0.75, 96, 1, 24),
 (9685, 2, 'Style 26', 16712190, 16712173, 0.75, 96, 1, 25),
 (9686, 2, 'Style 27', 16712190, 16712173, 0.75, 96, 1, 26),
-(9687, 2, 'Style 28', 16712190, 16712173, 0.75, 96, 1, 27),
-(9690, 3, 'Style 1', 16712190, 16712173, 0.5, 96, 1, 0),
-(9691, 3, 'Style 2', 16712190, 16712173, 0.5, 96, 1, 1),
-(9692, 3, 'Style 3', 16712190, 16712173, 0.5, 96, 1, 2),
-(9693, 3, 'Style 4', 16712190, 16712173, 0.5, 96, 1, 3);
+(9687, 2, 'Style 28', 16712190, 16712173, 0.75, 96, 1, 27);

@@ -55,9 +55,9 @@ HAIR_TABLES = ("DBFilesClient\\CharHairGeosets.dbc", "DBFilesClient\\HDCharHairG
 FACIAL_TABLES = ("DBFilesClient\\CharacterFacialHairStyles.dbc", "DBFilesClient\\HDCharacterFacialHairStyles.dbc")
 BARBER = "DBFilesClient\\BarberShopStyle.dbc"
 BARBER_FIELDS, BARBER_FIRST_ID, BARBER_PER_SEX = 40, 9600, 50
-BARBER_HAIR, BARBER_FACIAL, BARBER_SKIN = 0, 2, 3
-BARBER_IDS = {BARBER_HAIR: range(0, 10), BARBER_FACIAL: range(10, 40), BARBER_SKIN: range(40, 50)}
-BARBER_COSTS = {BARBER_HAIR: 1.0, BARBER_FACIAL: 0.75, BARBER_SKIN: 0.5}
+BARBER_HAIR, BARBER_FACIAL = 0, 2
+BARBER_IDS = {BARBER_HAIR: range(0, 10), BARBER_FACIAL: range(10, 40)}
+BARBER_COSTS = {BARBER_HAIR: 1.0, BARBER_FACIAL: 0.75}
 CHR_DISPLAYS, CHR_NAMES = (4, 5), (14, 31, 48)
 MODEL_NAME_FIELD, DISPLAY_MODEL_FIELD = 2, 1
 
@@ -607,11 +607,9 @@ def barber_id(sex, kind, variation):
 def twin_variations(loaded):
     hair = table(loaded[HAIR_TABLES[0]])[0]
     facial = table(loaded[FACIAL_TABLES[0]])[0]
-    skins = [row for row in table(loaded[SECTION_TABLES[0]])[0] if row[3] == 0 and row[SECTION_VARIATION] == 0]
     return {(sex, kind): sorted({row[variation] for row in rows if row[race] == TWINS_RACE and row[sex_field] == sex})
             for sex in (0, 1)
-            for kind, rows, race, sex_field, variation in ((BARBER_HAIR, hair, 1, 2, 3), (BARBER_FACIAL, facial, 0, 1, 2),
-                                                           (BARBER_SKIN, skins, 1, 2, SECTION_COLOR))}
+            for kind, rows, race, sex_field, variation in ((BARBER_HAIR, hair, 1, 2, 3), (BARBER_FACIAL, facial, 0, 1, 2))}
 
 
 def with_twin_barber(dbc, variations):
