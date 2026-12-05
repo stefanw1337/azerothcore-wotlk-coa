@@ -57,4 +57,18 @@ The module creates `lootgoblin_scaled_item` in the characters database itself (n
 - `client/coa64/`: the forced-nameplate change for the CoA64 client (creature type flag `0x40000000`), also sent
   upstream as a pull request. Only creatures a server marks with that flag are affected.
 
-Credits: see `CREDITS.md`.
+- `tools/`: our own model generators, no Blizzard data inside. `make_beam.py` writes the loot beam (pillar, quality
+  colours, rising sparkles) from code alone; `build_flippies.py` turns the Diablo III item ground models a player
+  downloaded into static M2s. Both need [wow-model-toolkit](https://github.com/stefanw1337/WoW-Model-Toolkit).
+
+## Credits
+
+- **Loot beams**: the look of the beams follows [wxl-loot-beam](https://github.com/manatactical/wxl-loot-beam) by
+  **manatactical** (GPL-3.0, a WarcraftXL module): a soft camera-facing shaft above the drop, a whiter core and the
+  item's quality colour. Our beam is a separate model built by `tools/make_beam.py`; no code or files from that
+  project are included.
+- **Diablo III**: the Treasure Goblins, Greed, the gold heap and the item ground models are Blizzard
+  Entertainment's. They are not in this repository; the extraction tool downloads and converts them on each PC.
+- **CoA64** (ilusixn): the 64-bit client the forced nameplates were added to.
+
+More detail in `CREDITS.md`.
