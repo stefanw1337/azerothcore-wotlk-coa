@@ -65,8 +65,8 @@ The module creates `lootgoblin_scaled_item` in the characters database itself (n
 
 - **Loot beams**: the look of the beams follows [wxl-loot-beam](https://github.com/manatactical/wxl-loot-beam) by
   **manatactical** (GPL-3.0, a WarcraftXL module): a soft camera-facing shaft above the drop, a whiter core, the
-  item's quality colour and small sparkles rising along it. Our beam is a separate model built by `tools/make_beam.py`; no code or files from that
-  project are included.
+  item's quality colour and small sparkles rising along it. Our beam is a separate model built by
+  `tools/make_beam.py`; no code or files from that project are included.
 - **Diablo III**: the Treasure Goblins, Greed, the gold heap and the item ground models are Blizzard
   Entertainment's. They are not in this repository; the extraction tool downloads and converts them on each PC.
 - **CoA64** (ilusixn): the 64-bit client the forced nameplates were added to.
